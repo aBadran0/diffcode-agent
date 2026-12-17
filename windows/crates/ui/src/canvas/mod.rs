@@ -193,8 +193,20 @@ const MAX_DISPLAY_BYTES: usize = 6000;
 /// same size to look at and to grab (#89).
 const HSCROLL: f32 = RULER;
 
+/// Local patch: lines of the right side a coding agent looked at (`app::agent_follow`), 0-based and inclusive, tinted
+/// in its session's colour; `strength` fades with age, 1 for the latest.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AgentMark {
+    pub start: usize,
+    pub end: usize,
+    pub color: Color,
+    pub strength: f32,
+}
+
 pub struct CodeCanvas {
     doc: Option<DiffDocument>,
+    /// Local patch: see `AgentMark`.
+    pub agent_marks: Vec<AgentMark>,
     requested_mode: Mode,
     pub editor: Option<EditorSession>,
     /// The scroll origin: x, and the virtual y.
@@ -298,6 +310,7 @@ impl CodeCanvas {
             context_location: None,
             focused_hunk: None,
             focus_line: None,
+            agent_marks: Vec::new(),
             shows_revert_buttons: false,
             pulls_into_files: false,
             neighbour_files: (None, None),
@@ -2336,8 +2349,23 @@ impl CodeCanvas {
             ui.fill(Rect::new(text.x, y_of(fr), text.w, y_of(fr + 1) - y_of(fr)), c.focus_line);
         }
 
+        // Local patch: the lines a coding agent looked at, a faint tint under the text.
+        let agent_rows = self.agent_rows(pane, &rows);
+        for (row, color, strength) in &agent_rows {
+            if !folded(*row) {
+                ui.fill(Rect::new(text.x, y_of(*row), text.w, y_of(row + 1) - y_of(*row)), color.with_alpha(0.06 + 0.06 * strength));
+            }
+        }
+
         // Gutter: annotations, line numbers, unified signs.
         self.draw_gutter(ui, pane, &rows, top, band, c);
+
+        // Local patch: and a bar in their colour on the gutter's edge.
+        for (row, color, strength) in &agent_rows {
+            if !folded(*row) {
+                ui.fill(Rect::new(band.x, y_of(*row), 3.0, y_of(row + 1) - y_of(*row)), color.with_alpha(0.35 + 0.6 * strength));
+            }
+        }
 
         // Focus bars over the gutter edge.
         for (r, color) in words.iter().filter(|(r, _)| r.w == 2.5 && r.h >= lh - 0.5 && (r.x == band.x || r.x == band.right() - 2.5)) {
@@ -2639,7 +2667,56 @@ impl CodeCanvas {
         }
     }
 
+    /// Local patch: the rows of `pane` in `rows` that agent marks cover, with their colour and strength (the
+    /// strongest mark wins a row).
+    fn agent_rows(&self, pane: Side, rows: &Range<usize>) -> Vec<(usize, Color, f32)> {
+        let Some(doc) = &self.doc else { return Vec::new() };
+        if self.agent_marks.is_empty() || doc.right.is_empty() {
+            return Vec::new();
+        }
+        let mode = self.mode();
+        if mode == Mode::SideBySide && pane != Side::Right || mode == Mode::Single && pane != Side::Right {
+            return Vec::new();
+        }
+        let last = doc.right.len() - 1;
+        let mut best: HashMap<usize, (Color, f32)> = HashMap::new();
+        for m in &self.agent_marks {
+            let (start, end) = (m.start.min(last), m.end.min(last));
+            let lines: Box<dyn Iterator<Item = usize>> = match mode {
+                // A pane's rows are its lines: only those in view.
+                Mode::SideBySide | Mode::Single => Box::new(start.max(rows.start)..=end.min(rows.end.saturating_sub(1))),
+                Mode::Unified => Box::new(start..=end),
+            };
+            for line in lines {
+                let row = if mode == Mode::Unified { doc.unified_row_of_line(line, Side::Right) } else { line };
+                if !rows.contains(&row) {
+                    continue;
+                }
+                let entry = best.entry(row).or_insert((m.color, m.strength));
+                if m.strength > entry.1 {
+                    *entry = (m.color, m.strength);
+                }
+            }
+        }
+        best.into_iter().map(|(row, (color, strength))| (row, color, strength)).collect()
+    }
+
     fn draw_ruler_marks(&self, ui: &mut Ui, x: f32, y0: f32, scale: f32, c: &CanvasColors) {
+        // Local patch: where the agent looked, a thin strip at the ruler's right edge.
+        if let Some(doc) = self.doc.as_ref().filter(|d| !d.right.is_empty()) {
+            let last = doc.right.len() - 1;
+            let wrap = self.wrapping();
+            let unit = |row: usize| match wrap {
+                Some(w) => w.unit_for_row(doc, row as f64) as f32,
+                None => row as f32,
+            };
+            for m in &self.agent_marks {
+                let top = unit(self.row_for_line(m.start.min(last), Side::Right));
+                let bottom = unit(self.row_for_line(m.end.min(last), Side::Right) + 1);
+                let rect = Rect::new(x + RULER - 3.0, y0 + top * scale, 3.0, ((bottom - top) * scale).max(2.0));
+                ui.fill(rect, m.color.with_alpha(0.4 + 0.6 * m.strength));
+            }
+        }
         let Some(doc) = &self.doc else { return };
         let unified = self.mode() == Mode::Unified;
         let wrap = self.wrapping();

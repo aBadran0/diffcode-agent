@@ -4,6 +4,8 @@
 //! background (the viewer, each project) own their jobs and report back through events, which the app drains every
 //! frame; views are functions that draw the state and change it directly.
 
+pub mod agent_follow;
+pub mod agent_sessions;
 pub mod ai_actions;
 pub mod auto_fetch;
 pub mod branch_actions;
@@ -399,6 +401,12 @@ pub struct App {
     pub single: Option<launch::SingleRepository>,
     /// Folders handed to the window before it started, added once it has.
     pending_folders: Vec<PathBuf>,
+    /// Local patch: agent commands that came before the window started (`agent_follow`).
+    pending_agent: Vec<String>,
+    /// Local patch: the coding-agent sessions the follow hook reports (`agent_sessions`).
+    pub agent: agent_sessions::Sessions,
+    /// Local patch: agent commands waiting for their repository to be added, and since when.
+    agent_deferred: Vec<(String, Instant)>,
 }
 
 impl App {
@@ -497,6 +505,9 @@ impl App {
             system_chinese: false,
             single: None,
             pending_folders: Vec::new(),
+            pending_agent: Vec::new(),
+            agent: Default::default(),
+            agent_deferred: Vec::new(),
             window_active: true,
             restarting: false,
         }
@@ -1058,6 +1069,11 @@ impl App {
     /// Looks at the repository's work trees again when the folder git keeps them in has changed (or `force`), and
     /// lists them under it: new ones appear, removed ones go. Nothing is created, removed or switched in git.
     pub fn sync_worktrees(&mut self, id: ProjectId, force: bool) {
+        // Local patch: a main checkout does not list its work trees (every ticket's and every series'); they appear
+        // through the ticket folders added as groups. DIFFCODE_LIST_WORKTREES=1 brings the listing back.
+        if std::env::var_os("DIFFCODE_LIST_WORKTREES").is_none_or(|v| v != "1") {
+            return;
+        }
         let Some(main) = self.project(id) else { return };
         // A repository on another computer (#13) is listed alone.
         if main.worktree_of.is_some() || crate::core::ssh::is_remote(&main.url) {
@@ -2731,6 +2747,8 @@ impl Program for App {
             self.started = true;
             self.bootstrap(platform);
         }
+        self.retry_agent_commands();
+        self.agent_frame();
         if let Some(Event::FocusChanged(active)) = &ui.event {
             self.window_active = *active;
         }
@@ -2913,6 +2931,10 @@ impl Program for App {
         }
         self.settings.window = Some(placement);
         self.settings.save();
+    }
+
+    fn agent_command(&mut self, command: String) {
+        App::agent_command(self, command);
     }
 
     fn open_folders(&mut self, folders: Vec<PathBuf>) {

@@ -3,6 +3,8 @@
 //! The window: the sidebar (projects over the file tree), the project panel (Changes or Log), the viewer and the
 //! terminals, placed by the floor plan picked (#43). Over them, in layers: popups, menus, the toast.
 
+mod agent_panel;
+mod agent_trail;
 mod caption;
 pub mod components;
 mod dialog;

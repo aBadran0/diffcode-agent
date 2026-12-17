@@ -18,6 +18,8 @@ pub struct Message {
     pub startup: Option<String>,
     /// A folder with no repository, for the main window to say so of.
     pub folder: Option<PathBuf>,
+    /// Local patch: a command from a coding agent's hooks. It must not bring the window forward.
+    pub agent: Option<String>,
 }
 
 impl Message {
@@ -26,7 +28,12 @@ impl Message {
         let startup = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"]
             .iter()
             .find_map(|key| std::env::var(key).ok().filter(|v| !v.is_empty()));
-        Message { startup, folder }
+        Message { startup, folder, agent: None }
+    }
+
+    /// Local patch: an agent's command, with no startup notification, so the window is not raised.
+    pub fn agent(command: String) -> Message {
+        Message { startup: None, folder: None, agent: Some(command) }
     }
 
     fn encode(&self) -> Vec<u8> {
@@ -35,14 +42,19 @@ impl Message {
         if let Some(folder) = &self.folder {
             out.extend_from_slice(folder.as_os_str().as_bytes());
         }
+        if let Some(agent) = &self.agent {
+            out.push(0);
+            out.extend_from_slice(agent.as_bytes());
+        }
         out
     }
 
     fn decode(bytes: Vec<u8>) -> Message {
-        let mut parts = bytes.splitn(2, |b| *b == 0);
+        let mut parts = bytes.splitn(3, |b| *b == 0);
         let startup = parts.next().map(|s| String::from_utf8_lossy(s).into_owned()).filter(|s| !s.is_empty());
         let folder = parts.next().filter(|f| !f.is_empty()).map(|f| PathBuf::from(std::ffi::OsString::from_vec(f.to_vec())));
-        Message { startup, folder }
+        let agent = parts.next().filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned());
+        Message { startup, folder, agent }
     }
 }
 
@@ -157,10 +169,12 @@ mod tests {
     #[test]
     fn messages_round_trip() {
         for message in [
-            Message { startup: None, folder: None },
-            Message { startup: Some("gnome-shell/DiffCode/1234-0-host_TIME5678".into()), folder: None },
-            Message { startup: None, folder: Some(PathBuf::from("/home/me/work/notes")) },
-            Message { startup: Some("token".into()), folder: Some(PathBuf::from(std::ffi::OsString::from_vec(b"/tmp/a\tb\n\xff".to_vec()))) },
+            Message { startup: None, folder: None, agent: None },
+            Message { startup: Some("gnome-shell/DiffCode/1234-0-host_TIME5678".into()), folder: None, agent: None },
+            Message { startup: None, folder: Some(PathBuf::from("/home/me/work/notes")), agent: None },
+            Message { startup: Some("token".into()), folder: Some(PathBuf::from(std::ffi::OsString::from_vec(b"/tmp/a\tb\n\xff".to_vec()))), agent: None },
+            Message::agent("reveal\t/home/me/work/app/a.py\t12".into()),
+            Message { startup: None, folder: Some(PathBuf::from("/home/me/x")), agent: Some("compare\trefs/heads/main".into()) },
         ] {
             assert_eq!(Message::decode(message.encode()), message);
         }
@@ -170,8 +184,8 @@ mod tests {
     #[test]
     fn a_second_launch_hands_over() {
         let dir = tempfile::tempdir().unwrap();
-        let first = Instance::take_in(dir.path(), "main", false, &Message { startup: None, folder: None }).unwrap();
-        let message = Message { startup: Some("token".into()), folder: Some(PathBuf::from("/home/me/notes")) };
+        let first = Instance::take_in(dir.path(), "main", false, &Message { startup: None, folder: None, agent: None }).unwrap();
+        let message = Message { startup: Some("token".into()), folder: Some(PathBuf::from("/home/me/notes")), agent: None };
         assert!(Instance::take_in(dir.path(), "main", false, &message).is_none());
         let (mut stream, _) = first.listener.as_ref().unwrap().accept().unwrap();
         let mut bytes = Vec::new();

@@ -969,6 +969,12 @@ pub const IMAGE_EXTENSIONS: &[&str] =
 
 static SCRATCH: LazyLock<PathBuf> = LazyLock::new(|| {
     let dir = std::env::temp_dir().join(format!("diffcode-{}", std::process::id()));
+    // Local patch: the copies of diffed files are this user's alone.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir);
+    }
     let _ = std::fs::create_dir_all(&dir);
     dir
 });

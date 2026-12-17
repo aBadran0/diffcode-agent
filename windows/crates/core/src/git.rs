@@ -156,7 +156,8 @@ fn base_environment() -> &'static Vec<(String, String)> {
     })
 }
 
-const BASE_ARGS: &[&str] = &["--no-pager", "-c", "core.quotepath=false", "-c", "color.ui=false"];
+// Local patch: core.fsmonitor=false, so a repository's own config cannot run a program on every refresh.
+const BASE_ARGS: &[&str] = &["--no-pager", "-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.fsmonitor=false"];
 
 /// Sets the proxy git on this computer uses (Settings → Network proxy, #66).
 pub use crate::proxy::set_proxy;

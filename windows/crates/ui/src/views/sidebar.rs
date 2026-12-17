@@ -40,11 +40,33 @@ pub fn sidebar(app: &mut App, vs: &mut ViewState, ui: &mut Ui, platform: &mut dy
         super::layout_switches::button(app, ui, right, bar.center().y, true);
     }
 
+    // Local patch: the coding-agent sessions, above the projects.
+    let sessions = super::agent_panel::height(app, ui).min(area.h * 0.6);
+    if sessions > 0.0 {
+        let panel = area.take_top(sessions);
+        super::agent_panel::panel(app, ui, panel);
+        ui.hline(area.x, area.y, area.w, t.hairline);
+        area.take_top(1.0);
+    }
+
     // With the projects as tabs along the top (#64), the sidebar holds what is in the tab on screen and the file tree.
     let tabs = app.uses_tabs();
+    // Local patch: with sessions to go by, the projects fold away under their header; the sessions' rows lead to
+    // their worktrees instead.
+    let folded = sessions > 0.0 && app.agent.projects_folded && !tabs;
     if !tabs {
         // The header: a caption, the search button and the add button.
         let header = area.take_top(t.s(34.0));
+        if sessions > 0.0 {
+            let fold = Rect::new(header.x + t.s(4.0), header.center().y - t.s(10.0) + t.s(1.0), header.w - t.s(80.0), t.s(20.0));
+            let r = ui.interact(Id::new("fold-projects"), fold);
+            let chevron = if folded { Icon::ChevronRight } else { Icon::ChevronDown };
+            ui.icon(chevron, Rect::new(fold.x, fold.y + t.s(4.0), t.s(12.0), t.s(12.0)), if r.hovered { t.text } else { t.text3 });
+            ui.tooltip(&r, if folded { "Show the projects" } else { "Fold the projects away: the sessions lead to their worktrees" });
+            if r.clicked {
+                app.agent.projects_folded = !folded;
+            }
+        }
         components::section_label(ui, header.x + t.s(16.0), header.center().y + t.s(1.0), header.w - t.s(88.0), &l("Projects", "项目"));
         let b = Rect::new(header.right() - t.s(8.0) - t.s(26.0), header.center().y - t.s(12.0) + t.s(1.0), t.s(26.0), t.s(24.0));
         add_button(app, ui, b);
@@ -58,7 +80,7 @@ pub fn sidebar(app: &mut App, vs: &mut ViewState, ui: &mut Ui, platform: &mut dy
                 app.focus_request = Some(ids::project_search());
             }
         }
-        if app.project_search.is_some() {
+        if app.project_search.is_some() && !folded {
             let row = area.take_top(t.s(32.0));
             search_field(app, ui, platform, Rect::new(row.x + t.s(8.0), row.y, row.w - t.s(16.0), t.s(26.0)));
         }
@@ -68,8 +90,15 @@ pub fn sidebar(app: &mut App, vs: &mut ViewState, ui: &mut Ui, platform: &mut dy
     ui.hline(footer.x, footer.y, footer.w, t.hairline.alpha(0.5));
     sidebar_footer(app, ui, footer);
 
+
     let shows_tree = app.current_project().is_some() && !app.git_missing;
-    if tabs {
+    if folded {
+        if shows_tree {
+            ui.hline(area.x, area.y, area.w, t.hairline);
+            area.take_top(1.0);
+            ui.clipped(area, |ui| file_tree::file_tree(app, vs, ui, platform, area));
+        }
+    } else if tabs {
         // The tab's projects take the room they need, up to about a third, and scroll past that.
         let Some(key) = app.active_tab() else { return };
         area.take_top(t.s(6.0));

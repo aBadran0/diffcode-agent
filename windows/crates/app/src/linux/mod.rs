@@ -104,6 +104,7 @@ pub fn run(program: Box<dyn Program>, instance: Option<instance::Instance>) {
     };
     let queue = EventQueue::default();
     let handed: Rc<RefCell<Vec<PathBuf>>> = Rc::default();
+    let agent: Rc<RefCell<Vec<String>>> = Rc::default();
     let dark = Rc::new(Cell::new(system_dark()));
     let ime_enabled = Rc::new(Cell::new(false));
     let im_context = gtk::IMMulticontext::new();
@@ -118,6 +119,7 @@ pub fn run(program: Box<dyn Program>, instance: Option<instance::Instance>) {
         events: VecDeque::new(),
         incoming: queue.clone(),
         handed: handed.clone(),
+        agent: agent.clone(),
         dark: dark.clone(),
         closing: false,
         generation: Rc::new(Cell::new(0)),
@@ -153,6 +155,12 @@ pub fn run(program: Box<dyn Program>, instance: Option<instance::Instance>) {
     if let Some(instance) = &instance {
         let (window, area) = (window.clone(), area.clone());
         instance.listen(move |message| {
+            // Local patch: an agent's command is applied quietly, without raising the window.
+            if let Some(command) = message.agent {
+                agent.borrow_mut().push(command);
+                area.queue_draw();
+                return;
+            }
             if let Some(startup) = &message.startup {
                 window.set_startup_id(startup);
             }
@@ -535,6 +543,8 @@ struct Shell {
     events: VecDeque<Event>,
     /// Folders another launch handed over, for the next frame to add.
     handed: Rc<RefCell<Vec<PathBuf>>>,
+    /// Local patch: agent commands another launch handed over, for the next frame.
+    agent: Rc<RefCell<Vec<String>>>,
     dark: Rc<Cell<bool>>,
     closing: bool,
     /// Bumped every frame, so a timer scheduled by an earlier frame does nothing when it fires.
@@ -557,6 +567,9 @@ impl Shell {
         let handed = std::mem::take(&mut *self.handed.borrow_mut());
         if !handed.is_empty() {
             self.program.open_folders(handed);
+        }
+        for command in std::mem::take(&mut *self.agent.borrow_mut()) {
+            self.program.agent_command(command);
         }
         let event = self.events.pop_front();
         if let Some(event) = &event {

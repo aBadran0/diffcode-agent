@@ -223,6 +223,10 @@ pub trait Program {
     fn open_folders(&mut self, folders: Vec<PathBuf>) {
         let _ = folders;
     }
+    /// Local patch: a command from a coding agent's hooks (`--agent`), see `app::agent_follow`.
+    fn agent_command(&mut self, command: String) {
+        let _ = command;
+    }
 }
 
 #[cfg(test)]

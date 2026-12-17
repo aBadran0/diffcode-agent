@@ -1,0 +1,18 @@
+#!/bin/sh
+# Turns DiffCode following on or off for every Claude Code session.
+#   follow on | off | pause | resume | status
+#   follow base <ref>     compare with <ref> instead of the branch's upstream ("follow base" alone clears it)
+dir="${XDG_CONFIG_HOME:-$HOME/.config}/diffcode-follow"
+mkdir -p "$dir"
+case "$1" in
+  on) touch "$dir/enabled"; rm -f "$dir/paused"; echo "following on" ;;
+  off) rm -f "$dir/enabled" "$dir/paused"; echo "following off" ;;
+  pause) touch "$dir/paused"; echo "paused (reveals stop; 'follow resume' to restart)" ;;
+  resume) rm -f "$dir/paused"; echo "resumed" ;;
+  base) if [ -n "$2" ]; then printf '%s\n' "$2" > "$dir/base"; echo "base: $2"; else rm -f "$dir/base"; echo "base: upstream"; fi ;;
+  status|"")
+    if [ -e "$dir/enabled" ]; then s=on; else s=off; fi
+    [ -e "$dir/paused" ] && s="$s (paused)"
+    echo "following: $s"; [ -e "$dir/base" ] && echo "base: $(cat "$dir/base")" ;;
+  *) echo "usage: follow on|off|pause|resume|status|base [ref]" >&2; exit 2 ;;
+esac

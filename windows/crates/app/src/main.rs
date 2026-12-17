@@ -1135,7 +1135,7 @@ fn main() {
     use diffcode_ui::platform::Program as _;
     use linux::instance::{Instance, Message};
 
-    let args: Vec<String> = std::env::args().collect();
+    let mut args: Vec<String> = std::env::args().collect();
     // ssh's ProxyCommand for SSH remotes through the network proxy (#66): before anything else starts.
     if let Some(code) = diffcode_ui::core::proxy::relay_main(&args) {
         std::process::exit(code);
@@ -1144,6 +1144,16 @@ fn main() {
         println!("DiffCode {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    // Local patch: `--agent <command>` hands a coding agent's command to the main window (see
+    // diffcode_ui::app::agent_follow), opening it if it is not open yet. Other arguments are ignored.
+    let agent = match args.iter().position(|a| a == "--agent") {
+        Some(at) if at + 1 < args.len() => {
+            let command = args.remove(at + 1);
+            args.remove(at);
+            Some(command)
+        }
+        _ => None,
+    };
     if args.iter().any(|a| a == "--gallery") {
         linux::run(Box::new(gallery::GalleryProgram::default()), None);
         return;
@@ -1159,11 +1169,27 @@ fn main() {
     // How deep a folder is searched for repositories (D#101). The settings proper are read once this copy has the
     // window: one restarting it may still be saving them.
     let depth = Settings::load(&dir.join("settings.ini")).scan_depth as usize;
-    let (single, handed, instance) = match launch::decide(&args[1..], cwd.as_deref(), home.as_deref(), &inside, depth) {
+    // Local patch: a command from an agent's hooks always goes to the main window.
+    let launch = match &agent {
+        Some(_) => Launch::Main(None),
+        None => launch::decide(&args[1..], cwd.as_deref(), home.as_deref(), &inside, depth),
+    };
+    let (single, handed, instance) = match launch {
         Launch::Single(repository) => {
             let name = format!("folder-{:016x}", repository.key());
             let Some(instance) = Instance::take(&name, relaunch, &Message::new(None)) else { return };
             (Some(repository), None, instance)
+        }
+        Launch::Main(_) if agent.is_some() => {
+            let command = agent.clone().unwrap_or_default();
+            // A session's state or end is news only for a window that is open: it never opens one.
+            let fields: Vec<&str> = command.split('\t').collect();
+            let quiet = fields.first() == Some(&"event") && matches!(fields.get(3), Some(&"state") | Some(&"end"));
+            let Some(instance) = Instance::take("main", relaunch, &Message::agent(command)) else { return };
+            if quiet {
+                return;
+            }
+            (None, None, instance)
         }
         Launch::Main(folder) => {
             let Some(instance) = Instance::take("main", relaunch, &Message::new(folder.clone())) else { return };
@@ -1182,6 +1208,9 @@ fn main() {
     // A folder with no repository: the main window says so.
     if let Some(folder) = handed {
         app.open_folders(vec![folder]);
+    }
+    if let Some(command) = agent {
+        app.agent_command(command);
     }
     linux::run(Box::new(app), Some(instance));
 }

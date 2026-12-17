@@ -38,6 +38,11 @@ pub fn project_panel(app: &mut App, vs: &mut ViewState, ui: &mut Ui, platform: &
     tabs(app, ui, id, tabs_rect);
     ui.hline(area.x, area.y, area.w, t.hairline);
     area.take_top(1.0);
+    // Local patch: the coding-agent trail, in place of the tab's list.
+    if app.agent.trail_tab {
+        super::agent_trail::panel(app, ui, area);
+        return;
+    }
     let Some(p) = app.project(id) else { return };
     match p.tab {
         ProjectTab::Changes if p.comparison.is_some() => comparison_list(app, vs, ui, platform, id, area),
@@ -68,12 +73,20 @@ fn tabs(app: &mut App, ui: &mut Ui, id: ProjectId, rect: Rect) {
     let tabs_stop = if hosts { right - super::layout_switches::width(app, ui, true) - t.s(4.0) } else { rect.right() };
     ui.push_clip(Rect::new(rect.x, rect.y, (tabs_stop - rect.x).max(0.0), rect.h));
     let (changes_keys, log_keys) = (app.shortcut_label("view.changes"), app.shortcut_label("view.log"));
-    if tab_button(ui, &mut x, cy, &changes, Some(count), &changes_keys, tab == ProjectTab::Changes) {
+    let trail = app.agent.trail_tab;
+    if tab_button(ui, &mut x, cy, &changes, Some(count), &changes_keys, tab == ProjectTab::Changes && !trail) {
+        app.agent.trail_tab = false;
         app.set_tab(ProjectTab::Changes);
     }
     x += t.s(4.0);
-    if tab_button(ui, &mut x, cy, &log, None, &log_keys, tab == ProjectTab::Log) {
+    if tab_button(ui, &mut x, cy, &log, None, &log_keys, tab == ProjectTab::Log && !trail) {
+        app.agent.trail_tab = false;
         app.set_tab(ProjectTab::Log);
+    }
+    // Local patch: the coding-agent trail.
+    x += t.s(4.0);
+    if tab_button(ui, &mut x, cy, "Trail", None, &app.shortcut_label("agent.trail"), trail) {
+        app.agent.trail_tab = true;
     }
     ui.pop_clip();
 

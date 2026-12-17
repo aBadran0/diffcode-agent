@@ -35,6 +35,10 @@ pub fn group_panel(app: &mut App, vs: &mut ViewState, ui: &mut Ui, platform: &mu
     tabs(app, ui, &folder, total, tabs_rect);
     ui.hline(area.x, area.y, area.w, t.hairline);
     area.take_top(1.0);
+    if app.agent.trail_tab {
+        super::agent_trail::panel(app, ui, area);
+        return;
+    }
     let column_h = area.h;
     if total > 0 {
         let h = commit_height(app, ui, column_h);
@@ -74,8 +78,15 @@ fn tabs(app: &mut App, ui: &mut Ui, folder: &Path, total: usize, rect: Rect) {
     let t = ui.theme;
     let mut x = rect.x + t.s(8.0);
     let cy = rect.center().y;
-    if tab_button(ui, &mut x, cy, &l("Changes", "变更"), Some(total), "Alt+0", true) {
+    let trail = app.agent.trail_tab;
+    if tab_button(ui, &mut x, cy, &l("Changes", "变更"), Some(total), "Alt+0", !trail) {
+        app.agent.trail_tab = false;
         app.focus_list();
+    }
+    // Local patch: the coding-agent trail.
+    x += t.s(4.0);
+    if tab_button(ui, &mut x, cy, "Trail", None, &app.shortcut_label("agent.trail"), trail) {
+        app.agent.trail_tab = true;
     }
     let size = Size::new(t.s(26.0), t.s(24.0));
     // The caption buttons and the layout button, as a repository's own list has them (#43).

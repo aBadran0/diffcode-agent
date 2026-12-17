@@ -1,0 +1,6 @@
+#!/bin/sh
+# Starts DiffCode Agent with a private temp folder, so its scratch copies of diffed files stay this user's alone.
+umask 077
+d="${XDG_RUNTIME_DIR:-/tmp}/diffcode-tmp"
+mkdir -p "$d" && chmod 700 "$d"
+TMPDIR="$d" exec "$(dirname "$(readlink -f "$0")")/../windows/target/release/DiffCode" "$@"

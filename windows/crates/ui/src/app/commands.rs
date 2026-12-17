@@ -330,6 +330,11 @@ pub fn default_commands(app: &App) -> Vec<Command> {
             }
         })
         .key(Key::Left, ALT),
+        // Local patch: step through the focused coding-agent session's trail (agent_sessions).
+        Command::new("agent.back", "Agent Trail: Back".into(), Icon::ArrowLeft, Navigate, |a| a.agent_step(-1)).key(Char('['), ALT),
+        Command::new("agent.forward", "Agent Trail: Forward".into(), Icon::ArrowRight, Navigate, |a| a.agent_step(1)).key(Char(']'), ALT),
+        Command::new("agent.trail", "Agent Trail Tab".into(), Icon::Target, Navigate, |a| a.agent.trail_tab = !a.agent.trail_tab).key(Char('t'), ALT),
+        Command::new("agent.pause", "Pause / Resume Following Sessions".into(), Icon::Pin, Navigate, |a| a.agent_toggle_paused()),
         Command::new("nav.locate", l("Select Opened File in Tree", "在文件树中定位当前文件"), Icon::Target, Navigate, |a| a.locate_in_tree())
             .key(F(1), ALT),
         Command::new("view.ignoredFiles", l("Show Ignored Files in Tree", "在文件树中显示被忽略的文件"), Icon::Eye, View, |a| a.toggle_ignored_files()),
@@ -599,6 +604,22 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_trail_keys_are_bound_once() {
+        let dir = std::env::temp_dir().join(format!("agent-keys-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let app = App::new(crate::app::settings::Settings::load(&dir.join("settings.ini")));
+        let list = commands(&app);
+        for (ch, id) in [('[', "agent.back"), (']', "agent.forward")] {
+            let bound: Vec<_> = list
+                .iter()
+                .filter(|c| [c.shortcut, c.also].iter().flatten().any(|s| s.key == Key::Char(ch) && s.mods == ALT))
+                .map(|c| c.id)
+                .collect();
+            assert_eq!(bound, vec![id]);
+        }
+    }
 
     #[test]
     fn double_shift_is_two_shifts_with_nothing_typed_between() {
