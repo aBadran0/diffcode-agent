@@ -93,7 +93,7 @@ agent/diffcode         # starts the main window with a private temp folder
 Start the window from a folder outside any repository (your home folder, say). Started inside a repository, it
 opens a window of that repository's own, and the hook's commands go to the main window instead.
 
-To keep folders out of the viewer (client data, logs), list their names, one per line, in
+To keep folders out of the viewer, list their names, one per line, in
 `~/.config/diffcode-follow/private`. Their files are never shown, except code a session wrote there itself.
 Files over 5 MB are never shown.
 
